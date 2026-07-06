@@ -1,0 +1,14 @@
+logs/
+*.log
+*.csv
+*.jsonl
+*.secret
+*.secrets
+*.token
+*.tokens
+*.pem
+*.key
+*.crt
+.env
+.env.*
+tmp/

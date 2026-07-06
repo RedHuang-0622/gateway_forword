@@ -1,0 +1,41 @@
+{
+  "goal": "将 proxy.go 中协议无关的逻辑（Gate/Limiter/Classifier）抽取为独立的 pipe.Pipeline struct，HTTP 层仅做协议适配",
+  "workdir": "G:/Program/go/gateway_forword",
+  "tasks": [
+    {
+      "id": "A",
+      "name": "创建 pipe.Pipeline 核心",
+      "deps": [],
+      "files_hint": ["internal/proxy/proxy.go", "internal/proxy/pipe/"],
+      "prompt": "创建 G:/Program/go/gateway_forword/internal/proxy/pipe/pipeline.go\n\n定义 package pipe，包含：\n\n1. Pipeline struct:\n   - 字段: gate gate.Gate, limiter ratelimit.Limiter, classifier policy.Classifier, counters *metrics.Counters, logger *log.Logger\n   - NewPipeline(cfg config.Config, logger *log.Logger) *Pipeline 构造函数\n   - Handle(ctx context.Context, info policy.RequestInfo) *Decision 方法\n   - Close() 方法\n   - Counters() 访问器\n\n2. Decision struct:\n   - Action string (\"allow\" | \"block\" | \"rate_limit\" | \"gate_reject\")\n   - StatusCode int\n   - Body string\n   - RouteName string\n   - GateState string\n   - TokensLeft float64\n   - RateReason string\n\nHandle 的逻辑：\n  route := p.classifier.Classify(info)\n  if route.Blocked → return block\n  decision := p.limiter.Allow(info, route); if !decision.Allowed → return rate_limit\n  ticket := p.gate.Enter(ctx); if ticket.Rejected() → return gate_reject\n  defer p.gate.Leave(ticket)\n  return allow\n\n注意不要引入任何 HTTP 依赖。只引用: config, gate, ratelimit, policy, metrics, context, log, time。"
+    },
+    {
+      "id": "B",
+      "name": "移动 topology 到 http 包",
+      "deps": [],
+      "files_hint": ["internal/proxy/topology.go", "internal/proxy/topology_test.go", "internal/proxy/http/"],
+      "prompt": "重构 G:/Program/go/gateway_forword/internal/proxy/topology.go：\n\n1. 创建 internal/proxy/http/topology.go\n   - 把 publicNode, upstreamNode, transportBundle, binding, topology 结构体从 proxy/ 移到 proxy/http/\n   - 把 newTopology, newPublicFactory, newUpstreamFactory, newTransport, resolve, normalizePathPrefix, normalizeHost, normalizeHostMode, matchesPathPrefix, closeIdleConnections, publicMetrics 全部移过去\n   - 包名改为 package http\n\n2. 更新 internal/proxy/topology_test.go → internal/proxy/http/topology_test.go\n   - 复制并修改测试，确保跑通\n\n注意：proxy/proxy.go 中对 topology 的所有引用要记录下来（会在任务 C 中修复）。"
+    },
+    {
+      "id": "C",
+      "name": "创建 http service 和 forwarder",
+      "deps": ["A", "B"],
+      "files_hint": ["internal/proxy/http/service.go", "internal/proxy/http/forwarder.go", "internal/proxy/proxy.go"],
+      "prompt": "创建 HTTP 协议适配层，依赖 pipe.Pipeline 和 http/topology。\n\n1. 创建 internal/proxy/http/forwarder.go:\n   - httpForwarder struct: 持有 topology, bufPool chan []byte, rp httputil.ReverseProxy 模板\n   - 实现 Get()/Put() (BufferPool 接口)\n   - Forward(ctx, info) (int, error) 方法: 解析路由, 浅拷贝 rp, 调用 ServeHTTP\n\n2. 创建 internal/proxy/http/service.go:\n   - Service struct: 持有 *pipe.Pipeline, *httpForwarder, *http.Server, logger, latencyTracker\n   - NewService(cfg, pipe, logger) 构造函数\n   - ServeHTTP(w, r) 方法: 先检查本地端点, 否则 pipe.Handle 然后 switch Action\n   - serveLocal, writeLocal, director, modifyResponse, errorHandler 方法（从原 proxy.go 搬过来）\n   - Start(), Shutdown(), Close() 方法\n   - /_metrics 端点输出计数器 + latency P50/P95/P99\n\n3. 原 proxy.go 中的 Counters(), LatencyTracker() 移除（由 pipe.Pipeline 提供）\n\n确保 go build ./internal/proxy/http/... 通过。"
+    },
+    {
+      "id": "D",
+      "name": "更新 main.go",
+      "deps": ["C"],
+      "files_hint": ["cmd/proxy/main.go"],
+      "prompt": "更新 G:/Program/go/gateway_forword/cmd/proxy/main.go：\n\n1. 移除对 internal/proxy 的直接引用（原来的 NewService/Shutdown/Close）\n2. 改为：\n   - pipe := pipe.NewPipeline(cfg, logger)\n   - svc, err := http.NewService(cfg, pipe, logger)\n   - 原来的 service.Start/Shutdown/Close 现在在 http 包上调用\n\n保持 graceful shutdown 逻辑不变。"
+    },
+    {
+      "id": "E",
+      "name": "测试修复 + 全量验证",
+      "deps": ["D"],
+      "files_hint": ["internal/proxy/http/*_test.go", "internal/proxy/*_test.go"],
+      "prompt": "修复所有因重构导致的测试失败：\n\n1. 移动 proxy_test.go 中的 HTTP 相关测试到 internal/proxy/http/\n2. 确保 topology_test.go 已移到 http/ 下\n3. 运行 go build ./... && go vet ./...\n4. 运行 go test -race -count=3 -cover ./internal/proxy/...\n5. 运行 bash scripts/local-smoke.sh\n\n修复所有编译错误和测试失败。"
+    }
+  ]
+}

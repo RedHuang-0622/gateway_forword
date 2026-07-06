@@ -1,0 +1,70 @@
+{
+  "listen": {
+    "host": "127.0.0.1",
+    "port": 18080
+  },
+  "publics": [
+    {
+      "name": "local-public",
+      "base_url": "http://127.0.0.1:18080"
+    }
+  ],
+  "upstreams": [
+    {
+      "name": "local-upstream",
+      "base_url": "http://127.0.0.1:18081",
+      "timeout": "30s"
+    }
+  ],
+  "bindings": [
+    {
+      "public": "local-public",
+      "upstream": "local-upstream",
+      "path_prefix": "/"
+    }
+  ],
+  "gate": {
+    "max_active": 32,
+    "max_waiting": 128,
+    "wait": "5s"
+  },
+  "limiter": {
+    "max_buckets": 4096,
+    "idle_ttl": "5m",
+    "key_by": ["client_ip", "route"]
+  },
+  "policy": {
+    "default": {
+      "name": "default",
+      "cost": 1,
+      "capacity": 20,
+      "refill_rate": 3
+    },
+    "routes": [
+      {
+        "name": "graphql",
+        "exact_path": "/api/graphql",
+        "cost": 2,
+        "capacity": 8,
+        "refill_rate": 1
+      },
+      {
+        "name": "api",
+        "path_prefix": "/api/",
+        "cost": 1,
+        "capacity": 10,
+        "refill_rate": 2
+      },
+      {
+        "name": "asset",
+        "extensions": [".css", ".js", ".png", ".jpg", ".svg", ".woff2"],
+        "cost": 0.2,
+        "capacity": 60,
+        "refill_rate": 10
+      }
+    ]
+  },
+  "logging": {
+    "directory": "logs"
+  }
+}

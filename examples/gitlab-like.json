@@ -1,0 +1,80 @@
+{
+  "listen": {
+    "host": "127.0.0.1",
+    "port": 8080
+  },
+  "publics": [
+    {
+      "name": "gitlab-public",
+      "base_url": "http://127.0.0.1:8080"
+    }
+  ],
+  "upstreams": [
+    {
+      "name": "gitlab-web",
+      "base_url": "http://127.0.0.1:8081",
+      "timeout": "30s"
+    }
+  ],
+  "bindings": [
+    {
+      "public": "gitlab-public",
+      "upstream": "gitlab-web",
+      "path_prefix": "/"
+    }
+  ],
+  "gate": {
+    "max_active": 3,
+    "max_waiting": 32,
+    "wait": "8s"
+  },
+  "limiter": {
+    "max_buckets": 4096,
+    "idle_ttl": "5m",
+    "key_by": ["client_ip", "route"]
+  },
+  "policy": {
+    "default": {
+      "name": "page",
+      "cost": 1,
+      "capacity": 20,
+      "refill_rate": 3
+    },
+    "routes": [
+      {
+        "name": "cable",
+        "exact_path": "/-/cable",
+        "cost": 0,
+        "capacity": 1,
+        "refill_rate": 0,
+        "block": true,
+        "block_code": 204,
+        "block_body": ""
+      },
+      {
+        "name": "graphql",
+        "exact_path": "/api/graphql",
+        "cost": 2,
+        "capacity": 8,
+        "refill_rate": 1
+      },
+      {
+        "name": "api",
+        "path_prefix": "/api/v4/",
+        "cost": 1,
+        "capacity": 10,
+        "refill_rate": 2
+      },
+      {
+        "name": "asset",
+        "extensions": [".css", ".js", ".png", ".jpg", ".svg", ".woff2"],
+        "cost": 0.2,
+        "capacity": 60,
+        "refill_rate": 10
+      }
+    ]
+  },
+  "logging": {
+    "directory": "logs"
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "listen": {
+    "host": "0.0.0.0",
+    "port": 11451
+  },
+  "publics": [
+    {
+      "name": "gitlab-public",
+      "base_url": "http://192.168.0.188:11451"
+    }
+  ],
+  "upstreams": [
+    {
+      "name": "gitlab-web",
+      "base_url": "http://192.168.0.200",
+      "timeout": "30s"
+    }
+  ],
+  "bindings": [
+    {
+      "public": "gitlab-public",
+      "upstream": "gitlab-web",
+      "path_prefix": "/",
+      "host_mode": "upstream"
+    }
+  ],
+  "gate": {
+    "max_active": 128,
+    "max_waiting": 512,
+    "wait": 10000000000
+  },
+  "limiter": {
+    "max_buckets": 4096,
+    "idle_ttl": "5m",
+    "key_by": ["client_ip", "route"]
+  },
+  "policy": {
+    "default": {
+      "name": "default",
+      "cost": 1,
+      "capacity": 300,
+      "refill_rate": 50
+    },
+    "routes": [
+      {
+        "name": "gitlab-assets",
+        "extensions": [".css", ".js", ".map", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf", ".eot"],
+        "cost": 0.2,
+        "capacity": 1000,
+        "refill_rate": 200
+      },
+      {
+        "name": "gitlab-api",
+        "path_prefix": "/api/",
+        "cost": 1,
+        "capacity": 200,
+        "refill_rate": 40
+      },
+      {
+        "name": "gitlab-internal-api",
+        "path_prefix": "/-/",
+        "cost": 1,
+        "capacity": 200,
+        "refill_rate": 40
+      }
+    ]
+  },
+  "logging": {
+    "directory": "logs"
+  }
+}
